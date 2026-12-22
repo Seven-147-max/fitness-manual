@@ -172,6 +172,18 @@ body.timing main{padding-bottom:300px}
  .moreSet,#timer .moreSet{padding-inline:8px}
  #entry h2{font-size:16px}
 }
+
+.repBox{margin:8px 0 0;padding:2px 6px 2px 11px;background:var(--pale);color:var(--accent);border-radius:11px;font-size:14px;gap:3px}
+#chooseReps{flex:none;min-height:38px;font-size:13px;font-weight:650}
+.repTip{font-size:14px;margin:12px 0}
+.ladder{display:grid;gap:5px}
+.ladder button{display:grid;grid-template-columns:1fr 2fr 1fr;width:100%;padding:10px 6px;min-height:43px;background:var(--bg);border:1px solid transparent;align-items:center;font-size:14px;gap:2px}
+.ladder [aria-pressed=true]{color:var(--accent);background:var(--pale);border-color:var(--accent)}
+.ladder button:disabled{opacity:1;cursor:default}
+.ladder small{color:inherit}
+#next{overflow-wrap:anywhere}
+#menu button>span:nth-child(2),.list button>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+@media(max-width:370px){.repBox,#chooseReps,.ladder button{font-size:12px}.repBox{padding-left:6px}}
 </style></head>
 <body>
 <header><div class="wrap between"><div class="flex"><span class="logo" id="mark"></span><h1>全身训练 <b>B</b></h1></div><div class="flex"><button id="history" class="ghost">训练记录</button><button class="icon" id="help" aria-label="训练说明与设置"></button></div></div></header>
@@ -186,6 +198,7 @@ body.timing main{padding-bottom:300px}
 <div id="sources"><a target="_blank" rel="noopener noreferrer" id="fp"><span id="fpTitle">专业示范</span><span> · FitnessProgramer</span> ↗</a><button class="ghost" id="switcher" hidden>离线 3D</button><button id="mediaBtn">导入 GIF</button></div>
 <div id="wheelGuide" hidden style="padding:8px 15px;background:var(--light);font-size:13px">先练稳跪姿，再靠墙限距。<a style="color:var(--accent)" href="https://www.youtube.com/watch?v=DnuK8HLoP0k" target="_blank" rel="noopener noreferrer">查看站姿进阶示范 ↗</a></div>
 <div id="entry"><div id="inputs"><div class="between"><h2 id="setNo"></h2><div id="tags" class="tags"></div></div>
+<div class="between repBox"><b id="repPlan"></b><button type="button" class="link" id="chooseReps">调整目标</button></div>
 <div class="extraLine" id="extraLine" hidden><span id="extraLabel"></span><button class="link" id="cancelSet">撤回加组</button></div>
 <div class="fields">
 <div id="load"><label for="kg" id="weightLabel">重量 (kg)</label><div class="step"><button data-d="-1" aria-label="减重">−</button><input type="text" inputmode="decimal" id="kg" autocomplete="off" placeholder="选填"><button data-d="1" aria-label="加重">+</button></div></div>
@@ -619,7 +632,47 @@ function displayExtras(i){
  $('restExtra').textContent='已加 '+added+' 组';
  $('restSetLabel').textContent=items[i].name+' · '+count(i)+' / '+target(i)+' 组';
 }
-function listHTML(){return items.map((x,i)=>'<button data-idx="'+i+'" class="'+(s.i==i&&!s.finish?'active':'')+'"><span class="num '+(count(i)==target(i)?'checked':'')+'">'+(count(i)==target(i)?icon('ok'):pad(i+1))+'</span><span>'+x.name+'<small>'+target(i)+' 组 × '+goal(x)+'</small></span><span class="count">'+count(i)+'/'+target(i)+'</span></button>').join('')}
+// The selected row stays fixed until the user chooses another target.
+const ladders={
+ '3-6-10':[[6,6,6],[7,7,6],[8,8,7],[9,8,8],[10,9,9],[10,10,10]],
+ '3-8-12':[[8,8,8],[9,9,8],[10,10,9],[11,10,10],[12,11,11],[12,12,12]],
+ '3-10-12':[[10,10,10],[11,11,10],[12,11,11],[12,12,12]],
+ '2-8-12':[[8,8],[9,8],[10,9],[11,10],[12,11],[12,12]],
+ '2-10-15':[[10,10],[11,10],[12,11],[13,12],[14,13],[15,14],[15,15]],
+ '2-12-15':[[12,12],[13,12],[14,13],[15,14],[15,15]],
+ '2-3-5':[[3,3],[4,3],[4,4],[5,4],[5,5]]
+};
+const ladder=x=>ladders[[x.n,x.lo,x.hi].join('-')];
+function stepIndex(x){
+ const k=state.repSteps?.[x.id];
+ return Number.isInteger(k)&&ladder(x)[k]?k:x.body?0:x.lo>=12||x.id==='press'?1:2
+}
+const baseReps=i=>ladder(items[i])[stepIndex(items[i])];
+const repAt=(i,k)=>baseReps(i)[k]??items[i].lo;
+const repText=i=>baseReps(i).join(' / ')+' 次'+(extraCount(i)?' · 加 '+extraCount(i)+' 组各 '+items[i].lo+' 次':'');
+function chooseReps(){
+ const i=s.i,x=cur(),rows=ladder(x),k=stepIndex(x),old=previous(i).filter(r=>!r.extra).slice(0,x.n),locked=count(i)>0;
+ const actual=old.length?'上次原定组完成 '+old.map(r=>r.rep).join(' / ')+' 次':'首次使用可按当前能力选择起点';
+ const advance=x.body?'稍微增加滚动距离，回到第一档。保持腰背稳定，不额外负重。':'下次小幅加重并选第一档，重量请自行填写。';
+ pop('双进阶 · '+x.name,'<div class="small">'+actual+'。原计划 '+x.n+' 组，每组 '+goal(x)+'。</div>'+
+ '<p class="repTip">'+(locked?'本次已开始。下次练这个动作，在第一组前调整目标。':'选择一行设置每组目标，未调整时沿用当前档。')+'</p>'+
+ '<div class="ladder">'+rows.map((row,j)=>'<button data-level="'+j+'" aria-pressed="'+(k===j)+'" '+(locked?'disabled':'')+'><span>第 '+(j+1)+' 档</span><strong>'+row.join(' / ')+' 次</strong><small>'+(j===k?'当前':j===0?'起点':j===rows.length-1?'上限':'')+'</small></button>').join('')+'</div>'+
+ '<p class="small"><b>先加次数</b>　同一重量下，原定组全部达标、动作稳定，且保留足够余力，下一次再选高一档。未达标就重复本档，必要时减重。加组不参与判断。</p>'+
+ '<p class="small"><b>达到上限后</b>　原定组都做到 '+x.hi+' 次并满足上述条件，'+advance+'</p>'+
+ '<p class="small">RIR 指还能规范完成的次数。前两周留 3–4 次，熟练后大动作留 2–3 次，小动作留 1–2 次。以动作质量为先，按实际次数打卡。</p>');
+ all('[data-level]').forEach(b=>b.onclick=()=>{
+  if(locked||s.i!==i||count(i))return;
+  const j=Number(b.dataset.level);
+  if(j!==k){
+   state.repSteps??={};state.repSteps[x.id]=j;
+   if(s.draft[i])s.draft[i].rep=repAt(i,0);
+   save();render()
+  }
+  modal.close();toast(x.name+' · '+repText(i))
+ });
+}
+$('chooseReps').onclick=chooseReps;
+function listHTML(){return items.map((x,i)=>'<button data-idx="'+i+'" class="'+(s.i==i&&!s.finish?'active':'')+'"><span class="num '+(count(i)==target(i)?'checked':'')+'">'+(count(i)==target(i)?icon('ok'):pad(i+1))+'</span><span>'+x.name+'<small>'+repText(i)+'</small></span><span class="count">'+count(i)+'/'+target(i)+'</span></button>').join('')}
 function topPage(){window.scrollTo(0,0)}
 function pick(i){if(s.timer){toast('请先结束计时，或跳过休息');return}if(s.finish){showHistory();return}s.i=i;save();render();topPage()}
 function menu(){pop('计划 '+plan+' · '+total+' 组','<div class="list">'+listHTML()+'</div><div class="between asFoot"><small>每次先热身 10 分钟</small><button class="link" id="stop">结束训练</button></div>');$('stop').onclick=endEarly}
@@ -648,18 +701,20 @@ function render(){
  }
  refreshMedia();
  $('index').textContent='动作 '+pad(i+1)+' / '+pad(items.length);
- $('name').textContent=x.name;$('muscle').textContent=x.muscle;$('goal').innerHTML=target(i)+' 组 × '+goal(x)+'<small>'+icon('timer')+'休息 '+clock(rest(i))+'</small>';
+ $('name').textContent=x.name;$('muscle').textContent=x.muscle;$('goal').innerHTML=target(i)+' 组 · '+(done?'已完成':'本组 '+repAt(i,n)+' 次')+'<small>'+icon('timer')+'休息 '+clock(rest(i))+'</small>';
  if(lastId!==x.id){alt=false;phase=0;lastId=x.id;playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;playUI();cv.setAttribute('aria-label',x.name+'三维动作示意');paint()}
- $('notes').innerHTML='<div class="between"><h2>动作要点</h2><button class="link" id="setup">训练设置</button></div>'+[['准备',x.setup],['发力',x.move],['呼吸',x.breath]].map(([k,v])=>'<p><b>'+k+'</b>'+v+'</p>').join('')+'<details><summary>热身与用力程度</summary><p>先快走和活动关节，再用轻重量练习当日第一个复合动作 2–3 组。热身组不打卡。前两周每组留 3–4 次余力，熟练后大动作留 2–3 次，小动作留 1–2 次。</p><p>每组达到目标上限且动作稳定、仍有余力，再尝试最小增重。若有锐痛、头晕或异常不适，立即停止。</p></details><div class="between"><button class="link" id="backone" '+(!s.log.length||s.timer?'hidden':'')+'>撤销上一组</button><button class="link onlyMob" id="end2">结束训练</button></div>';
+ $('notes').innerHTML='<div class="between"><h2>动作要点</h2><button class="link" id="setup">训练设置</button></div>'+[['准备',x.setup],['发力',x.move],['呼吸',x.breath]].map(([k,v])=>'<p><b>'+k+'</b>'+v+'</p>').join('')+'<details><summary>热身与用力程度</summary><p>先快走和活动关节，再用轻重量练习当日第一个复合动作 2–3 组。热身组不打卡。前两周每组留 3–4 次余力，熟练后大动作留 2–3 次，小动作留 1–2 次。</p><p>原定组全部达到次数上限且动作稳定、仍有余力，再尝试最小增重。健腹轮只增加可控距离。若有锐痛、头晕或异常不适，立即停止。</p></details><div class="between"><button class="link" id="backone" '+(!s.log.length||s.timer?'hidden':'')+'>撤销上一组</button><button class="link onlyMob" id="end2">结束训练</button></div>';
  $('setup').onclick=settings;$('backone').onclick=undo;$('end2').onclick=endEarly;
  $('setNo').textContent=done?'本动作已完成':'第 '+(n+1)+' 组';
  displayExtras(i);
+ $('repPlan').textContent='原定组目标　'+baseReps(i).join(' / ')+' 次';
+ $('chooseReps').textContent=n?'查看进阶':'调整目标';
  $('tags').innerHTML=Array.from({length:target(i)},(_,k)=>'<span class="'+(k>=x.n?'additional ':'')+(k<n?'done':k==n?'cur':'')+'">'+(k<n?'✓':k+1)+'</span>').join('');
  document.querySelector('.fields').hidden=done;$('load').hidden=x.body;
  document.querySelector('.fields').style.gridTemplateColumns=x.body?'1fr':'';
- $('weightLabel').textContent=loadTitle(x);$('repLabel').textContent='实际次数';
+ $('weightLabel').textContent=loadTitle(x);$('repLabel').textContent='实际次数 · 目标 '+repAt(i,n)+' 次';
  $('kg').value=d?d.kg??'':last?.kg??old[n]?.kg??old.at(-1)?.kg??'';
- $('rep').value=d?d.rep:last?.rep??x.lo;
+ $('rep').value=d?d.rep:repAt(i,n);
  $('hint').textContent=done?'点击下方已完成的组可修改记录。':x.id=='wheel'?'站姿为进阶动作。先练稳跪姿，再靠墙短距尝试。':old.length?'上次'+(old[n]?'第 '+(n+1)+' 组':'最后一组')+' · '+nice(old[n]||old.at(-1))+'，请按本次实际情况调整。':x.ref?'参考 '+x.ref+' kg，按实际填写。'+(x.kind=='总重'?'杠铃含杆。':'配重以当前器械为准。'):x.body?'站姿为进阶动作。先练稳跪姿，再靠墙短距尝试。':x.kind=='每只'?'请填单只哑铃的重量，下一组可调整。':x.id=='press'?'记录器械显示值或两侧杠铃片总重，每次保持一致。':'按器械实际配重填写，下一组可调整。';
  $('sets').innerHTML=records().map((r,k)=>'<div class="between small"><span>第 '+(k+1)+' 组'+(r.extra?'（加组）':'')+'　'+nice(r)+'</span><button class="link" data-edit="'+s.log.indexOf(r)+'">修改</button></div>').join('');
  all('[data-edit]').forEach(b=>b.onclick=()=>edit(+b.dataset.edit));
@@ -689,7 +744,7 @@ function startTimer(kind,sec,next){s.timer={kind,next,ends:Date.now()+sec*1000,m
 function complete(){
  if(s.timer||s.finish||count(s.i)>=target())return;
  let v=read($('kg'),$('rep'),cur());if(!v)return;arm();
- s.start??=Date.now();s.log.push({...v,i:s.i,time:Date.now(),extra:count(s.i)>=cur().n});delete s.draft[s.i];let i=nextIdx(s.i);
+ s.start??=Date.now();s.log.push({...v,aim:repAt(s.i,count(s.i)),i:s.i,time:Date.now(),extra:count(s.i)>=cur().n});delete s.draft[s.i];let i=nextIdx(s.i);
  if(i<0){s.finish=Date.now();ring()}else startTimer('rest',rest(s.i),i);
  save();render();topPage()
 }
@@ -707,7 +762,7 @@ function timerUI(){
  if(!t)return;let h=t.kind=='hold';
  $('restSetBar').hidden=h;
  $('timerLabel').textContent=h?'平板支撑':t.next==s.i?'组间休息':'动作间休息';
- $('next').textContent=h?'保持收腹，均匀呼吸':items[t.next].name+' · 第 '+(count(t.next)+1)+' 组';
+ $('next').textContent=h?'保持收腹，均匀呼吸':items[t.next].name+' · 第 '+(count(t.next)+1)+' 组 · '+repAt(t.next,count(t.next))+' 次';
  $('pause').textContent=t.ms==null?'暂停':'继续';$('undo').textContent=h?'取消':'撤销';$('skip').textContent=h?'结束计时':'跳过';$('extend').textContent=h?'+5 秒':'+15 秒';tick()
 }
 function tick(){
@@ -719,7 +774,7 @@ $('extend').onclick=()=>{let t=s.timer;if(!t)return;let delta=t.kind=='hold'?500
 $('undo').onclick=undo;$('skip').onclick=()=>endTimer(true);
 document.addEventListener('visibilitychange',tick);window.addEventListener('pageshow',tick);setInterval(tick,200);
 function summary(a){
- return '<div style="text-align:left">'+items.map((x,i)=>{let rs=records(i,a);if(rs.length)x=recordedItem(rs[0]);return !rs.length?'':'<div style="padding:9px 0;border-bottom:1px solid var(--line)"><b>'+x.name+'</b> <small> · '+x.kind+'</small><div class="small">'+rs.map((r,j)=>'第 '+(j+1)+' 组'+(r.extra?'（加组）':'')+'　'+nice(r)).join('<br>')+'</div></div>'}).join('')+'</div>'
+ return '<div style="text-align:left">'+items.map((x,i)=>{let rs=records(i,a);if(rs.length)x=recordedItem(rs[0]);return !rs.length?'':'<div style="padding:9px 0;border-bottom:1px solid var(--line)"><b>'+x.name+'</b> <small> · '+x.kind+'</small><div class="small">'+rs.map((r,j)=>'第 '+(j+1)+' 组'+(r.extra?'（加组）':'')+'　'+nice(r)+(r.aim?'（目标 '+r.aim+' 次）':'')).join('<br>')+'</div></div>'}).join('')+'</div>'
 }
 function endEarly(){
  if(s.finish){modal.close();return}
@@ -735,13 +790,13 @@ function showHistory(){
 }
 $('history').onclick=showHistory;
 function exportCSV(){
- let rows=[['计划','训练开始时间','状态','动作序号','动作','组序','重量口径','重量kg','实际完成量','单位','打卡时间','组别']];
- for(let a of sessions())for(let r of a.log){let x=recordedItem(r);rows.push([plan,stamp(a.start),a.legacy?'旧版存档':a.finish?'已结束':'进行中',(r.oldIndex??r.i)+1,x.name,records(r.i,a).indexOf(r)+1,x.kind,r.kg??'',r.rep,x.unit,stamp(r.time),r.extra?'加组':'原定组'])}
+ let rows=[['计划','训练开始时间','状态','动作序号','动作','组序','重量口径','重量kg','实际完成量','单位','打卡时间','组别','目标次数']];
+ for(let a of sessions())for(let r of a.log){let x=recordedItem(r);rows.push([plan,stamp(a.start),a.legacy?'旧版存档':a.finish?'已结束':'进行中',(r.oldIndex??r.i)+1,x.name,records(r.i,a).indexOf(r)+1,x.kind,r.kg??'',r.rep,x.unit,stamp(r.time),r.extra?'加组':'原定组',r.aim??''])}
  let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));link.download='全身训练'+plan+'_'+stamp(Date.now()).slice(0,10)+'.csv';modal.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 function settings(){
  const i=s.i,x=cur(),select=(id,ls,v)=>'<select id="'+id+'">'+ls.map(n=>'<option '+(n==v?'selected':'')+'>'+n+'</option>').join('')+'</select>';
- pop('训练说明与设置','<div class="between"><b>'+x.name+' · 休息秒数</b>'+select('rTime',[30,45,60,75,90,105,120,150,180,210,240],rest(i))+'</div><p class="between">每次增减重量（kg）'+select('stepSize',[.25,.5,1,1.25,2,2.5,5],state.step)+'</p><p class="between">到时提示音与振动<button class="ghost" id="sound">'+(state.sound?'已开启':'已关闭')+'</button></p><p class="small">设置立即保存，休息时长从下次打卡生效。声音和振动取决于设备权限，锁屏或切到后台后可能不响，返回时会校准剩余时间。</p><h3>每周三练 · 75–90 分钟</h3><p>第一周按 A、B、A，第二周按 B、A、B 循环。尽量隔天训练。先热身 10 分钟，再做正式组。</p><p>开始前填写本组重量，完成后核对实际次数，点击底部的完成按钮。休息结束后自动切到下一组。换动作也可跳过或延长休息。</p><p><b>临时加组</b>　点击「增加一组」，每次只给当前动作加 1 组。休息时加组，倒计时结束后继续练当前动作。误点可用「撤回加组」逐组取消尚未完成的加组。结束页也能选择动作继续加组。开始新一次训练时，组数恢复原计划。</p><p>重量可留空，已完成的组能在训练记录中补填。哑铃按单只记，杠铃按含杆总重记。每次从较轻的重量试起。</p><p>两个文件独立保存，尽量固定使用同一设备、浏览器和文件路径。请定期导出记录，避免使用无痕窗口。</p><h3>示范说明</h3><p class="small">内置三维动画用于观察姿势和运动方向。体型、关节活动范围和器械结构因人而异，请从轻重量开始，在无痛范围内练习。初次做自由重量动作，建议请教练现场检查。</p><p class="small">动作参考（联网查看）　<a href="https://www.acefitness.org/resources/everyone/exercise-library/11/back-squat/" target="_blank" rel="noopener">ACE 深蹲</a> · <a href="https://www.acefitness.org/resources/everyone/exercise-library/317/romanian-deadlift/" target="_blank" rel="noopener">硬拉</a> · <a href="https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/strength-training/art-20046031" target="_blank" rel="noopener">Mayo Clinic 动作库</a> · <a href="https://health.clevelandclinic.org/best-core-exercises" target="_blank" rel="noopener">核心训练</a></p>');
+ pop('训练说明与设置','<div class="between"><b>'+x.name+' · 休息秒数</b>'+select('rTime',[30,45,60,75,90,105,120,150,180,210,240],rest(i))+'</div><p class="between">每次增减重量（kg）'+select('stepSize',[.25,.5,1,1.25,2,2.5,5],state.step)+'</p><p class="between">到时提示音与振动<button class="ghost" id="sound">'+(state.sound?'已开启':'已关闭')+'</button></p><p class="small">设置立即保存，休息时长从下次打卡生效。声音和振动取决于设备权限，锁屏或切到后台后可能不响，返回时会校准剩余时间。</p><h3>每周三练 · 75–90 分钟</h3><p>第一周按 A、B、A，第二周按 B、A、B 循环。尽量隔天训练。先热身 10 分钟，再做正式组。</p><p>开始前填写本组重量，完成后核对实际次数，点击底部的完成按钮。休息结束后自动切到下一组。换动作也可跳过或延长休息。</p><p><b>双进阶</b>　目标按第 1、2、3 组的顺序排列。输入框预填本组目标，完成后请核对实际次数。每个动作独立保存档位。所有原定组在同一重量下达标、动作稳定且仍符合余力要求，下次第一组前点「调整目标」升一档。达到最后一档后再小幅加重，从第一档重新开始。健腹轮以增加可控距离进阶。临时加组按原次数下限预填，不参与进阶判断。</p><p><b>临时加组</b>　点击「增加一组」，每次只给当前动作加 1 组。休息时加组，倒计时结束后继续练当前动作。误点可用「撤回加组」逐组取消尚未完成的加组。结束页也能选择动作继续加组。开始新一次训练时，组数恢复原计划。</p><p>重量可留空，已完成的组能在训练记录中补填。哑铃按单只记，杠铃按含杆总重记。每次从较轻的重量试起。</p><p>两个文件独立保存，尽量固定使用同一设备、浏览器和文件路径。请定期导出记录，避免使用无痕窗口。</p><h3>示范说明</h3><p class="small">内置三维动画用于观察姿势和运动方向。体型、关节活动范围和器械结构因人而异，请从轻重量开始，在无痛范围内练习。初次做自由重量动作，建议请教练现场检查。</p><p class="small">动作参考（联网查看）　<a href="https://www.acefitness.org/resources/everyone/exercise-library/11/back-squat/" target="_blank" rel="noopener">ACE 深蹲</a> · <a href="https://www.acefitness.org/resources/everyone/exercise-library/317/romanian-deadlift/" target="_blank" rel="noopener">硬拉</a> · <a href="https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/strength-training/art-20046031" target="_blank" rel="noopener">Mayo Clinic 动作库</a> · <a href="https://health.clevelandclinic.org/best-core-exercises" target="_blank" rel="noopener">核心训练</a></p>');
  $('rTime').onchange=e=>{state.rests[i]=+e.target.value;save();render()};$('stepSize').onchange=e=>{state.step=+e.target.value;save()};$('sound').onclick=e=>{state.sound=!state.sound;e.target.textContent=state.sound?'已开启':'已关闭';save();if(state.sound){arm();ring()}}
 }
 $('help').onclick=settings;
