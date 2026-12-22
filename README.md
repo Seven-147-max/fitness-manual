@@ -1,1 +1,1 @@
-It is a fitness manual for cookie.
+It is a fitness manual for beginners.
