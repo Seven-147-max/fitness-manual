@@ -1,1 +1,1 @@
-It is a fitnes manual for cookie.
+It is a fitness manual for cookie.
